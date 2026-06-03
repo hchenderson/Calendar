@@ -465,11 +465,14 @@ export default function CommandCalendar({
                           </span>
                           {e.googleCalendarName && (
                             <span
-                              className="px-2 py-0.5 rounded-lg text-[9px] font-bold flex items-center gap-1 text-slate-755 dark:text-slate-300 border border-slate-200/50 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40"
+                              className="px-2 py-0.5 rounded-lg text-[9px] font-bold flex items-center gap-1.5 text-slate-755 dark:text-slate-300 border border-slate-200/50 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40"
                               style={{ borderLeft: `3px solid ${e.googleCalendarColor || '#6366f1'}` }}
                             >
                               <span className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse" style={{ backgroundColor: e.googleCalendarColor || '#6366f1' }} />
-                              <span>Google: {e.googleCalendarName}</span>
+                              <span>
+                                {e.googleAccountName ? `${e.googleAccountName}: ` : ""}
+                                {e.googleCalendarName}
+                              </span>
                             </span>
                           )}
                           {isSmsType && (
@@ -634,7 +637,10 @@ export default function CommandCalendar({
                             {e.googleCalendarName && (
                               <span className="text-[7.5px] font-extrabold text-slate-400 dark:text-slate-400 flex items-center gap-0.5 uppercase tracking-wider truncate max-w-[80px]">
                                 <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: e.googleCalendarColor || '#6366f1' }} />
-                                <span className="truncate">{e.googleCalendarName}</span>
+                                <span className="truncate">
+                                  {e.googleAccountName ? `${e.googleAccountName.split(' ')[0]}: ` : ""}
+                                  {e.googleCalendarName}
+                                </span>
                               </span>
                             )}
                           </div>

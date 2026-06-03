@@ -35,10 +35,20 @@ export const initAuth = (
 };
 
 // Initiate Google Popup authorization
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+export const googleSignIn = async (promptSelect: boolean = false): Promise<{ user: User; accessToken: string } | null> => {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
+    const customProvider = new GoogleAuthProvider();
+    customProvider.addScope('https://www.googleapis.com/auth/calendar');
+    customProvider.addScope('https://www.googleapis.com/auth/calendar.events');
+
+    if (promptSelect) {
+      customProvider.setCustomParameters({
+        prompt: "select_account consent"
+      });
+    }
+
+    const result = await signInWithPopup(auth, customProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Failed to extract Google Calendar access token from Auth response.');

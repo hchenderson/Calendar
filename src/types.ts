@@ -49,6 +49,9 @@ export interface CalendarEvent {
   googleCalendarName?: string;
   googleCalendarColor?: string;
   googleCalendarAccessRole?: "owner" | "writer" | "reader" | "freeBusyReader";
+  googleAccountId?: string;
+  googleAccountEmail?: string;
+  googleAccountName?: string;
 }
 
 export interface GoogleCalendar {
@@ -60,6 +63,18 @@ export interface GoogleCalendar {
   primary?: boolean;
   selected?: boolean;
   accessRole: "owner" | "writer" | "reader" | "freeBusyReader";
+}
+
+export interface GoogleConnectedAccount {
+  googleUserId: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  accessToken: string;
+  connectedAt: string;
+  calendars: GoogleCalendar[];
+  selectedCalendarIds: string[];
+  tokenExpired?: boolean;
 }
 
 export interface SmsSimulatorMessage {

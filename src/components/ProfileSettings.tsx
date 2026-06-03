@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Users, Palette, Sliders, Plus, Trash2, Check, ShieldAlert, Monitor, PhoneCall, Info, Link2, CheckCircle, RefreshCw, PenTool, Key, Settings, Loader2 } from "lucide-react";
-import { FamilyMember, ColorRule, UserPreference, GoogleCalendar } from "../types";
+import { FamilyMember, ColorRule, UserPreference, GoogleCalendar, GoogleConnectedAccount } from "../types";
 import { fetchGoogleCalendarList } from "../googleCalendar";
 
 interface ProfileSettingsProps {
@@ -15,6 +15,13 @@ interface ProfileSettingsProps {
   isAuthenticated: boolean;
   googleToken?: string | null;
   onSyncEvents?: () => void;
+
+  // Multiple Google accounts integration support
+  googleConnectedAccounts?: GoogleConnectedAccount[];
+  onAddGoogleAccount?: () => void;
+  onDisconnectGoogleAccount?: (googleUserId: string) => void;
+  onRefreshGoogleAccountCalendars?: (googleUserId: string) => void;
+  onToggleGoogleCalendar?: (googleUserId: string, calId: string) => void;
 }
 
 const tailwindColors = [
@@ -39,61 +46,14 @@ export default function ProfileSettings({
   onUpdatePreference,
   isAuthenticated,
   googleToken,
-  onSyncEvents
+  onSyncEvents,
+  googleConnectedAccounts = [],
+  onAddGoogleAccount,
+  onDisconnectGoogleAccount,
+  onRefreshGoogleAccountCalendars,
+  onToggleGoogleCalendar
 }: ProfileSettingsProps) {
   const [activeTab, setActiveTab] = useState<"profiles" | "colors" | "display" | "integrations">("profiles");
-  
-  // States and effect for multiple Google Calendars management
-  const [googleCalendars, setGoogleCalendars] = useState<GoogleCalendar[]>([]);
-  const [selectedCalendarIds, setSelectedCalendarIds] = useState<string[]>([]);
-  const [loadingCalendars, setLoadingCalendars] = useState(false);
-  const [calendarError, setCalendarError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (googleToken && activeTab === "integrations") {
-      setLoadingCalendars(true);
-      setCalendarError(null);
-      fetchGoogleCalendarList(googleToken)
-        .then((list) => {
-          setGoogleCalendars(list);
-          setLoadingCalendars(false);
-          
-          let savedIds: string[] = [];
-          try {
-            const raw = localStorage.getItem("google_selected_calendar_ids");
-            if (raw) {
-              savedIds = JSON.parse(raw);
-            }
-          } catch (e) {
-            console.error("Failed to parse selected calendar IDs from localStorage:", e);
-          }
-          
-          if (savedIds.length === 0) {
-            savedIds = list.filter(c => c.selected !== false).map(c => c.id);
-            localStorage.setItem("google_selected_calendar_ids", JSON.stringify(savedIds));
-          }
-          setSelectedCalendarIds(savedIds);
-        })
-        .catch((err) => {
-          setCalendarError(err.message || "Failed to load Google Calendar list.");
-          setLoadingCalendars(false);
-        });
-    }
-  }, [googleToken, activeTab]);
-
-  const handleToggleCalendar = (calId: string) => {
-    let updatedIds;
-    if (selectedCalendarIds.includes(calId)) {
-      updatedIds = selectedCalendarIds.filter(id => id !== calId);
-    } else {
-      updatedIds = [...selectedCalendarIds, calId];
-    }
-    setSelectedCalendarIds(updatedIds);
-    localStorage.setItem("google_selected_calendar_ids", JSON.stringify(updatedIds));
-    if (onSyncEvents) {
-      onSyncEvents();
-    }
-  };
 
   const [twilioStatus, setTwilioStatus] = useState<{
     active: boolean;
@@ -644,84 +604,135 @@ export default function ProfileSettings({
               )}
             </div>
 
-            {/* 2. GOOGLE CALENDAR SYNC & MULTI-CALENDAR MANAGEMENT */}
+            {/* 2. GOOGLE CALENDAR SYNC & MULTI-ACCOUNT MANAGEMENT */}
             <div className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-205 dark:border-slate-850 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[9px] font-extrabold uppercase tracking-widest text-slate-450 block">Google Calendar Sync</span>
-                <span className="text-[9px] inline-flex items-center gap-1 bg-blue-50 text-blue-650 border border-blue-110 font-bold px-2 py-0.5 rounded-full uppercase">
-                  {googleToken ? "Connected" : "Not Linked"}
-                </span>
+                <span className="text-[9px] font-extrabold uppercase tracking-widest text-slate-450 block">Google Account Connections</span>
+                {onAddGoogleAccount && (
+                  <button
+                    type="button"
+                    onClick={onAddGoogleAccount}
+                    className="text-[9px] px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-400 font-bold rounded-lg border border-indigo-200 dark:border-indigo-900 flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Plus size={10} />
+                    <span>Add Account</span>
+                  </button>
+                )}
               </div>
 
-              {!googleToken ? (
-                <p className="text-[11px] text-slate-500 dark:text-slate-405 leading-normal font-light">
-                  Sync events with Google Calendar directly from a logged-in Owner/Admin profile. Link Google Calendar in the header to manage shown categories or multiple account selections.
+              {googleConnectedAccounts.length === 0 ? (
+                <p className="text-[11px] text-slate-500 dark:text-slate-455 leading-normal font-light">
+                  No Google Accounts are currently connected. Tap the "Add Account" button to link accounts (e.g. yours and your partner's) and display schedules on the shared dashboard.
                 </p>
               ) : (
-                <div className="space-y-2 pt-1 border-t border-slate-200/50 dark:border-slate-800">
-                  <span className="text-[10px] font-extrabold text-slate-450 block uppercase tracking-wider">Show Google Calendars</span>
-                  
-                  {loadingCalendars ? (
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500 py-4 justify-center">
-                      <RefreshCw size={12} className="animate-spin text-indigo-500" />
-                      <span>Fetching Google Calendar list...</span>
-                    </div>
-                  ) : calendarError ? (
-                    <div className="p-2 border border-red-200/50 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 rounded-xl text-[10px]">
-                      {calendarError}
-                    </div>
-                  ) : googleCalendars.length === 0 ? (
-                    <p className="text-[10px] text-slate-450 dark:text-slate-500 italic py-1">No calendars found under this Google Account.</p>
-                  ) : (
-                    <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-1">
-                      {googleCalendars.map((cal) => {
-                        const isSelected = selectedCalendarIds.includes(cal.id);
-                        const isReadOnly = cal.accessRole === "reader" || cal.accessRole === "freeBusyReader";
-                        return (
-                          <div
-                            key={cal.id}
-                            className={`flex items-center justify-between p-2 rounded-xl border text-[11px] transition-all ${
-                              isSelected
-                                ? "bg-white dark:bg-slate-900 border-slate-250 dark:border-slate-800 shadow-xs"
-                                : "bg-slate-100/50 dark:bg-slate-950/50 border-slate-200/60 dark:border-slate-850/60 opacity-60"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10 shadow-xs"
-                                style={{ backgroundColor: cal.backgroundColor || "#6366f1" }}
-                              />
-                              <div className="min-w-0">
-                                <span className="font-semibold text-slate-850 dark:text-slate-250 truncate block max-w-[170px]">{cal.summary}</span>
-                                <div className="flex items-center gap-1 mt-0.5">
-                                  {cal.primary && (
-                                    <span className="bg-indigo-55 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-extrabold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
-                                      Primary
-                                    </span>
-                                  )}
-                                  {isReadOnly ? (
-                                    <span className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
-                                      Read-Only
-                                    </span>
-                                  ) : (
-                                    <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-bold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
-                                      Editable
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => handleToggleCalendar(cal.id)}
-                              className="w-3.5 h-3.5 rounded text-indigo-600 border-slate-300 dark:border-slate-705 bg-white dark:bg-slate-950 focus:ring-0 cursor-pointer accent-indigo-600"
+                <div className="space-y-4">
+                  {googleConnectedAccounts.map((account) => (
+                    <div key={account.googleUserId} className="p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
+                      <div className="flex items-center justify-between block">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {account.photoURL ? (
+                            <img
+                              src={account.photoURL}
+                              alt={account.displayName}
+                              referrerPolicy="no-referrer"
+                              className="w-5 h-5 rounded-full object-cover border border-slate-200 dark:border-slate-800 shrink-0"
                             />
+                          ) : (
+                            <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-400 shrink-0 uppercase">
+                              {account.displayName ? account.displayName.slice(0, 2) : "G"}
+                            </div>
+                          )}
+                          <div className="min-w-0 leading-tight text-left">
+                            <span className="text-[11px] font-bold text-slate-850 dark:text-slate-200 truncate block max-w-[120px]">{account.displayName || "Google User"}</span>
+                            <span className="text-[9px] text-slate-450 truncate block max-w-[125px]">{account.email}</span>
                           </div>
-                        );
-                      })}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          {onRefreshGoogleAccountCalendars && (
+                            <button
+                              type="button"
+                              onClick={() => onRefreshGoogleAccountCalendars(account.googleUserId)}
+                              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-805 text-slate-500 dark:text-slate-400 rounded-lg transition-colors cursor-pointer"
+                              title="Refresh Calendars"
+                            >
+                              <RefreshCw size={11} />
+                            </button>
+                          )}
+                          {onDisconnectGoogleAccount && (
+                            <button
+                              type="button"
+                              onClick={() => onDisconnectGoogleAccount(account.googleUserId)}
+                              className="p-1 hover:bg-red-50 dark:hover:bg-red-950/20 text-red-500 hover:text-red-600 rounded-lg transition-colors cursor-pointer"
+                              title="Disconnect"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Expiration reconnect Banner */}
+                      {account.tokenExpired && (
+                        <div className="p-1.5 border border-amber-200/60 bg-amber-50 dark:bg-amber-950/20 text-amber-750 dark:text-amber-400 rounded-lg text-[9px] flex items-center justify-between gap-1 text-left">
+                          <span className="font-semibold leading-tight">Token Expired. Reconnect requested.</span>
+                          {onAddGoogleAccount && (
+                            <button
+                              type="button"
+                              onClick={onAddGoogleAccount}
+                              className="text-[8.5px] px-1.5 py-0.5 bg-amber-600 text-white font-extrabold rounded-md hover:bg-amber-700 uppercase tracking-wide cursor-pointer"
+                            >
+                              Reconnect
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Calendar list */}
+                      <div className="pl-1.5 border-l border-slate-100 dark:border-slate-800 space-y-1 text-left">
+                        <span className="text-[8.5px] font-extrabold text-slate-400 block uppercase tracking-wider">Account Calendars</span>
+                        {account.calendars.length === 0 ? (
+                          <span className="text-[9px] text-slate-400 italic">No calendars fetched. Click refresh.</span>
+                        ) : (
+                          <div className="space-y-1 max-h-[140px] overflow-y-auto pr-1">
+                            {account.calendars.map((cal) => {
+                              const isSelected = (account.selectedCalendarIds || []).includes(cal.id);
+                              const isReadOnly = cal.accessRole === "reader" || cal.accessRole === "freeBusyReader";
+                              return (
+                                <div
+                                  key={cal.id}
+                                  className={`flex items-center justify-between p-1.5 rounded-lg border text-[10px] transition-all ${
+                                    isSelected
+                                      ? "bg-slate-50/50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 shadow-xs"
+                                      : "bg-slate-100/30 dark:bg-slate-950/30 border-slate-150/40 dark:border-slate-850/40 opacity-60"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0 border border-black/10"
+                                      style={{ backgroundColor: cal.backgroundColor || "#6366f1" }}
+                                    />
+                                    <div className="min-w-0 leading-tight">
+                                      <span className="font-semibold text-slate-800 dark:text-slate-300 truncate block max-w-[150px]">{cal.summary}</span>
+                                      <span className="text-[7.5px] font-bold text-slate-400 dark:text-slate-500 uppercase mt-0.5 block">
+                                        {isReadOnly ? "Read-Only" : "Editable"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => onToggleGoogleCalendar && onToggleGoogleCalendar(account.googleUserId, cal.id)}
+                                    className="w-3 h-3 rounded text-indigo-600 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:ring-0 cursor-pointer accent-indigo-600"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
+                  ))}
                 </div>
               )}
 

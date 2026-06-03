@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Sparkles, Calendar, Settings, Bell, Clock, Monitor, Smartphone, Lock, Unlock, LogIn, LogOut, Check, Info, Users, ShieldAlert, KeyRound, AlertCircle, RefreshCw } from "lucide-react";
-import { FamilyMember, ColorRule, UserPreference, CalendarEvent } from "./types";
+import { FamilyMember, ColorRule, UserPreference, CalendarEvent, GoogleConnectedAccount } from "./types";
+import { fetchGoogleCalendarList } from "./googleCalendar";
 import { initialColorRules, getInitialEvents } from "./initialData";
 import { initAuth, googleSignIn, logout } from "./auth";
 import { fetchGoogleEvents, createGoogleEvent, deleteGoogleEvent } from "./googleCalendar";
@@ -50,6 +51,7 @@ export default function App() {
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
   const [googleEventsEmpty, setGoogleEventsEmpty] = useState(false);
+  const [googleConnectedAccounts, setGoogleConnectedAccounts] = useState<GoogleConnectedAccount[]>([]);
 
   // General fallback configurations
   const [colorRules, setColorRules] = useState<ColorRule[]>(initialColorRules);
@@ -104,15 +106,44 @@ export default function App() {
     }
 
     // Optionally recover Google Calendar linked states (observed state)
+    let initialAccounts: GoogleConnectedAccount[] = [];
+    try {
+      const rawAccounts = localStorage.getItem("google_connected_accounts");
+      if (rawAccounts) {
+        initialAccounts = JSON.parse(rawAccounts);
+        setGoogleConnectedAccounts(initialAccounts);
+      }
+    } catch (e) {
+      console.error("Failed loading google_connected_accounts on mount:", e);
+    }
+
     initAuth(
       (currentUser, accessToken) => {
         setGoogleUser(currentUser);
         setGoogleToken(accessToken);
-        syncEvents(cachedToken, accessToken);
+        syncEvents(cachedToken);
       },
       () => {
-        setGoogleUser(null);
-        setGoogleToken(null);
+        const raw = localStorage.getItem("google_connected_accounts");
+        if (raw) {
+          try {
+            const accs: GoogleConnectedAccount[] = JSON.parse(raw);
+            if (accs.length > 0) {
+              setGoogleUser({ displayName: accs[0].displayName, email: accs[0].email, photoURL: accs[0].photoURL });
+              setGoogleToken(accs[0].accessToken);
+            } else {
+              setGoogleUser(null);
+              setGoogleToken(null);
+            }
+          } catch (e) {
+            setGoogleUser(null);
+            setGoogleToken(null);
+          }
+        } else {
+          setGoogleUser(null);
+          setGoogleToken(null);
+        }
+        syncEvents(cachedToken);
       }
     );
   }, []);
@@ -198,7 +229,7 @@ export default function App() {
   };
 
   // Unified handler to fetch & merge local household and Google Calendar events
-  const syncEvents = async (localToken: string | null, forceGToken?: string | null) => {
+  const syncEvents = async (localToken: string | null) => {
     if (!localToken) return;
     try {
       // 1. Fetch household events
@@ -211,13 +242,20 @@ export default function App() {
       }
 
       // 2. Fetch Google Calendar events if connected
-      const gToken = forceGToken !== undefined ? forceGToken : (googleToken || localStorage.getItem("google_calendar_access_token"));
-      if (gToken) {
+      const rawAccounts = localStorage.getItem("google_connected_accounts");
+      const hasAccounts = rawAccounts && JSON.parse(rawAccounts).length > 0;
+      if (hasAccounts || localStorage.getItem("google_calendar_access_token")) {
         try {
-          const gEvts = await fetchGoogleEvents(gToken);
+          const gEvts = await fetchGoogleEvents();
           if (gEvts) {
             setGoogleEventsEmpty(gEvts.length === 0);
             setEvents([...hhEvts, ...gEvts]);
+
+            // Sync local googleConnectedAccounts state from localStorage in case expirations were mutated
+            const rawCurrent = localStorage.getItem("google_connected_accounts");
+            if (rawCurrent) {
+              setGoogleConnectedAccounts(JSON.parse(rawCurrent));
+            }
             return;
           }
         } catch (gErr) {
@@ -288,16 +326,54 @@ export default function App() {
     if (sessionToken) bootstrapLocalSession(sessionToken);
   };
 
-  // Google OAuth Popup connector
+  // Google OAuth Popup connector supporting multiple accounts
   const handleLinkGoogleCalendar = async () => {
     setIsLinkingGoogle(true);
     try {
-      const result = await googleSignIn();
+      // Prompt for select_account and consent so that different accounts can be authorized
+      const result = await googleSignIn(true);
       if (result) {
-        localStorage.setItem("google_calendar_access_token", result.accessToken);
-        setGoogleUser(result.user);
-        setGoogleToken(result.accessToken);
-        syncEvents(sessionToken, result.accessToken);
+        const { user, accessToken } = result;
+        const googleUserId = user.uid;
+        const email = user.email || "unknown@gmail.com";
+        const displayName = user.displayName || "Google User";
+        const photoURL = user.photoURL || undefined;
+
+        // Fetch calendar list immediately using this newly authenticated token
+        let calendars: GoogleCalendar[] = [];
+        try {
+          calendars = await fetchGoogleCalendarList(accessToken);
+        } catch (calErr) {
+          console.error("Failed fetching calendar list for new account during connection:", calErr);
+        }
+
+        const selectedIds = calendars.filter(c => c.selected !== false).map(c => c.id);
+
+        const newAccount: GoogleConnectedAccount = {
+          googleUserId,
+          email,
+          displayName,
+          photoURL,
+          accessToken,
+          connectedAt: new Date().toISOString(),
+          calendars,
+          selectedCalendarIds: selectedIds,
+          tokenExpired: false
+        };
+
+        setGoogleConnectedAccounts((prev) => {
+          const filtered = prev.filter(a => a.googleUserId !== googleUserId);
+          const updated = [...filtered, newAccount];
+          localStorage.setItem("google_connected_accounts", JSON.stringify(updated));
+          return updated;
+        });
+
+        // Track legacy header/user states
+        setGoogleUser(user);
+        setGoogleToken(accessToken);
+
+        // Fetch & Merge combined list!
+        await syncEvents(sessionToken);
       }
     } catch (err) {
       console.error("Google Calendar connection popup failed:", err);
@@ -306,15 +382,104 @@ export default function App() {
     }
   };
 
-  // Terminate Google linkage
+  // Disconnect a specific Google Account from the set
+  const handleDisconnectGoogleAccount = async (googleUserId: string) => {
+    try {
+      setGoogleConnectedAccounts((prev) => {
+        const updated = prev.filter(a => a.googleUserId !== googleUserId);
+        localStorage.setItem("google_connected_accounts", JSON.stringify(updated));
+        
+        // If empty, clean any legacy pointers
+        if (updated.length === 0) {
+          setGoogleUser(null);
+          setGoogleToken(null);
+        } else {
+          setGoogleUser({ displayName: updated[0].displayName, email: updated[0].email, photoURL: updated[0].photoURL });
+          setGoogleToken(updated[0].accessToken);
+        }
+        return updated;
+      });
+
+      await syncEvents(sessionToken);
+    } catch (err) {
+      console.error("Google Account disconnection failed:", err);
+    }
+  };
+
+  // Manual Trigger to Refresh Google Account Calendars list
+  const handleRefreshGoogleAccountCalendars = async (googleUserId: string) => {
+    try {
+      const match = googleConnectedAccounts.find(a => a.googleUserId === googleUserId);
+      if (!match) return;
+
+      const list = await fetchGoogleCalendarList(match.accessToken);
+
+      setGoogleConnectedAccounts((prev) => {
+        const updated = prev.map((a) => {
+          if (a.googleUserId === googleUserId) {
+            const updatedSelected = a.selectedCalendarIds.filter(id => list.some(c => c.id === id));
+            if (updatedSelected.length === 0) {
+              const def = list.filter(c => c.selected !== false).map(c => c.id);
+              return { ...a, calendars: list, selectedCalendarIds: def, tokenExpired: false };
+            }
+            return { ...a, calendars: list, selectedCalendarIds: updatedSelected, tokenExpired: false };
+          }
+          return a;
+        });
+        localStorage.setItem("google_connected_accounts", JSON.stringify(updated));
+        return updated;
+      });
+
+      await syncEvents(sessionToken);
+    } catch (err: any) {
+      console.error("Failed refreshing account calendars:", err);
+      if (err.message && (err.message.includes("401") || err.message.includes("403"))) {
+        setGoogleConnectedAccounts((prev) => {
+          const updated = prev.map(a => a.googleUserId === googleUserId ? { ...a, tokenExpired: true } : a);
+          localStorage.setItem("google_connected_accounts", JSON.stringify(updated));
+          return updated;
+        });
+      } else {
+        alert("Could not update calendar list. Try reconnecting this Google account.");
+      }
+    }
+  };
+
+  // Toggle calendar visible identifier check state
+  const handleToggleGoogleCalendar = async (googleUserId: string, calId: string) => {
+    try {
+      setGoogleConnectedAccounts((prev) => {
+        const updated = prev.map((a) => {
+          if (a.googleUserId === googleUserId) {
+            const isSelected = a.selectedCalendarIds.includes(calId);
+            const updatedIds = isSelected
+              ? a.selectedCalendarIds.filter(id => id !== calId)
+              : [...a.selectedCalendarIds, calId];
+            return { ...a, selectedCalendarIds: updatedIds };
+          }
+          return a;
+        });
+        localStorage.setItem("google_connected_accounts", JSON.stringify(updated));
+        return updated;
+      });
+
+      await syncEvents(sessionToken);
+    } catch (err) {
+      console.error("Failed toggling Google calendar filter selection:", err);
+    }
+  };
+
+  // Terminate Google linkage completely
   const handleUnlinkGoogleCalendar = async () => {
     try {
       await logout();
       setGoogleUser(null);
       setGoogleToken(null);
+      setGoogleConnectedAccounts([]);
       localStorage.removeItem("google_calendar_access_token");
+      localStorage.removeItem("google_connected_accounts");
       if (sessionToken) {
-        syncEvents(sessionToken, null);
+        syncEvents(sessionToken);
       }
     } catch (err) {
       console.error("Google Disconnect failed:", err);
@@ -360,14 +525,28 @@ export default function App() {
         
         const added = await res.json();
 
-        // Optional duplicate write to linked GCalendar
-        if (googleToken) {
+        // Multi-account: Wrote successfully to household server database, now mirror to the correct connected Google account!
+        const rawAccounts = localStorage.getItem("google_connected_accounts");
+        if (rawAccounts) {
           try {
-            const uploaded = await createGoogleEvent(googleToken, added);
-            setEvents((prev) => [...prev.filter(e => e.id !== added.id), uploaded]);
-            return;
+            const accs: GoogleConnectedAccount[] = JSON.parse(rawAccounts);
+            // Locate first account that contains calendar selection & isn't expired
+            const activeAcc = accs.find(a => !a.tokenExpired && a.selectedCalendarIds && a.selectedCalendarIds.length > 0);
+            if (activeAcc) {
+              const editableCal = activeAcc.calendars.find(c => 
+                activeAcc.selectedCalendarIds.includes(c.id) && 
+                c.accessRole !== "reader" && 
+                c.accessRole !== "freeBusyReader"
+              ) || activeAcc.calendars.find(c => c.primary);
+
+              if (editableCal) {
+                const uploaded = await createGoogleEvent(activeAcc.accessToken, added, activeAcc.googleUserId, editableCal.id);
+                setEvents((prev) => [...prev.filter(e => e.id !== added.id), uploaded]);
+                return;
+              }
+            }
           } catch (gErr) {
-            console.warn("Wrote locally but failed to write to Google Calendar:", gErr);
+            console.warn("Wrote locally but failed to mirror duplicate write to Google Calendar:", gErr);
           }
         }
 
@@ -409,12 +588,28 @@ export default function App() {
           throw new Error(errData.error);
         }
 
-        // Delete from Google if linked
-        if (googleToken && targetEvent.googleEventId) {
+        // Multi-account delete: identify right account and token for target Google Event
+        if (targetEvent.googleEventId && targetEvent.googleCalendarId) {
           try {
-            await deleteGoogleEvent(googleToken, targetEvent.googleEventId, targetEvent.googleCalendarId);
+            const rawAccounts = localStorage.getItem("google_connected_accounts");
+            if (rawAccounts) {
+              const accs: GoogleConnectedAccount[] = JSON.parse(rawAccounts);
+              // Find matching account by googleUserId metadata or search active calendar lists
+              const matchingAcc = accs.find(a => 
+                a.googleUserId === targetEvent.googleAccountId || 
+                a.calendars.some(c => c.id === targetEvent.googleCalendarId)
+              );
+              if (matchingAcc) {
+                await deleteGoogleEvent(
+                  matchingAcc.accessToken,
+                  targetEvent.googleEventId,
+                  targetEvent.googleCalendarId,
+                  matchingAcc.googleUserId
+                );
+              }
+            }
           } catch (gErr) {
-            console.warn("Deleted locally but failed to remove from Google:", gErr);
+            console.warn("Deleted locally but failed to remove from Google Calendar:", gErr);
           }
         }
 
@@ -869,6 +1064,11 @@ export default function App() {
                           isAuthenticated={!!sessionToken}
                           googleToken={googleToken}
                           onSyncEvents={() => syncEvents(sessionToken)}
+                          googleConnectedAccounts={googleConnectedAccounts}
+                          onAddGoogleAccount={handleLinkGoogleCalendar}
+                          onDisconnectGoogleAccount={handleDisconnectGoogleAccount}
+                          onRefreshGoogleAccountCalendars={handleRefreshGoogleAccountCalendars}
+                          onToggleGoogleCalendar={handleToggleGoogleCalendar}
                         />
 
                         {/* Extra Audit device list trigger */}
