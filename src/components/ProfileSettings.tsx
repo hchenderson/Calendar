@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Users, Palette, Sliders, Plus, Trash2, Check, ShieldAlert, Monitor, PhoneCall, Info, Link2, CheckCircle, RefreshCw, PenTool, Key, Settings, Loader2 } from "lucide-react";
-import { FamilyMember, ColorRule, UserPreference } from "../types";
+import { FamilyMember, ColorRule, UserPreference, GoogleCalendar } from "../types";
+import { fetchGoogleCalendarList } from "../googleCalendar";
 
 interface ProfileSettingsProps {
   familyMembers: FamilyMember[];
@@ -12,6 +13,8 @@ interface ProfileSettingsProps {
   onUpdateRuleColor: (ruleId: string, color: string) => void;
   onUpdatePreference: <K extends keyof UserPreference>(key: K, value: UserPreference[K]) => void;
   isAuthenticated: boolean;
+  googleToken?: string | null;
+  onSyncEvents?: () => void;
 }
 
 const tailwindColors = [
@@ -34,9 +37,64 @@ export default function ProfileSettings({
   onUpdateFamilyMember,
   onUpdateRuleColor,
   onUpdatePreference,
-  isAuthenticated
+  isAuthenticated,
+  googleToken,
+  onSyncEvents
 }: ProfileSettingsProps) {
   const [activeTab, setActiveTab] = useState<"profiles" | "colors" | "display" | "integrations">("profiles");
+  
+  // States and effect for multiple Google Calendars management
+  const [googleCalendars, setGoogleCalendars] = useState<GoogleCalendar[]>([]);
+  const [selectedCalendarIds, setSelectedCalendarIds] = useState<string[]>([]);
+  const [loadingCalendars, setLoadingCalendars] = useState(false);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (googleToken && activeTab === "integrations") {
+      setLoadingCalendars(true);
+      setCalendarError(null);
+      fetchGoogleCalendarList(googleToken)
+        .then((list) => {
+          setGoogleCalendars(list);
+          setLoadingCalendars(false);
+          
+          let savedIds: string[] = [];
+          try {
+            const raw = localStorage.getItem("google_selected_calendar_ids");
+            if (raw) {
+              savedIds = JSON.parse(raw);
+            }
+          } catch (e) {
+            console.error("Failed to parse selected calendar IDs from localStorage:", e);
+          }
+          
+          if (savedIds.length === 0) {
+            savedIds = list.filter(c => c.selected !== false).map(c => c.id);
+            localStorage.setItem("google_selected_calendar_ids", JSON.stringify(savedIds));
+          }
+          setSelectedCalendarIds(savedIds);
+        })
+        .catch((err) => {
+          setCalendarError(err.message || "Failed to load Google Calendar list.");
+          setLoadingCalendars(false);
+        });
+    }
+  }, [googleToken, activeTab]);
+
+  const handleToggleCalendar = (calId: string) => {
+    let updatedIds;
+    if (selectedCalendarIds.includes(calId)) {
+      updatedIds = selectedCalendarIds.filter(id => id !== calId);
+    } else {
+      updatedIds = [...selectedCalendarIds, calId];
+    }
+    setSelectedCalendarIds(updatedIds);
+    localStorage.setItem("google_selected_calendar_ids", JSON.stringify(updatedIds));
+    if (onSyncEvents) {
+      onSyncEvents();
+    }
+  };
+
   const [twilioStatus, setTwilioStatus] = useState<{
     active: boolean;
     phoneNumber: string | null;
@@ -586,18 +644,86 @@ export default function ProfileSettings({
               )}
             </div>
 
-            {/* 2. GOOGLE CALENDAR DIAGNOSTIC WARNINGS */}
+            {/* 2. GOOGLE CALENDAR SYNC & MULTI-CALENDAR MANAGEMENT */}
             <div className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-205 dark:border-slate-850 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[9px] font-extrabold uppercase tracking-widest text-slate-450 block">Google Calendar Sync</span>
-                <span className="text-[9px] inline-flex items-center gap-1 bg-blue-50 text-blue-600 border border-blue-100 font-bold px-2 py-0.5 rounded-full uppercase">
-                  OAuth Setup
+                <span className="text-[9px] inline-flex items-center gap-1 bg-blue-50 text-blue-650 border border-blue-110 font-bold px-2 py-0.5 rounded-full uppercase">
+                  {googleToken ? "Connected" : "Not Linked"}
                 </span>
               </div>
 
-              <p className="text-[11px] text-slate-500 dark:text-slate-405 leading-normal font-light">
-                Sync events with Google Calendar directly from a logged-in Owner/Admin profile.
-              </p>
+              {!googleToken ? (
+                <p className="text-[11px] text-slate-500 dark:text-slate-405 leading-normal font-light">
+                  Sync events with Google Calendar directly from a logged-in Owner/Admin profile. Link Google Calendar in the header to manage shown categories or multiple account selections.
+                </p>
+              ) : (
+                <div className="space-y-2 pt-1 border-t border-slate-200/50 dark:border-slate-800">
+                  <span className="text-[10px] font-extrabold text-slate-450 block uppercase tracking-wider">Show Google Calendars</span>
+                  
+                  {loadingCalendars ? (
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 py-4 justify-center">
+                      <RefreshCw size={12} className="animate-spin text-indigo-500" />
+                      <span>Fetching Google Calendar list...</span>
+                    </div>
+                  ) : calendarError ? (
+                    <div className="p-2 border border-red-200/50 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 rounded-xl text-[10px]">
+                      {calendarError}
+                    </div>
+                  ) : googleCalendars.length === 0 ? (
+                    <p className="text-[10px] text-slate-450 dark:text-slate-500 italic py-1">No calendars found under this Google Account.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-[190px] overflow-y-auto pr-1">
+                      {googleCalendars.map((cal) => {
+                        const isSelected = selectedCalendarIds.includes(cal.id);
+                        const isReadOnly = cal.accessRole === "reader" || cal.accessRole === "freeBusyReader";
+                        return (
+                          <div
+                            key={cal.id}
+                            className={`flex items-center justify-between p-2 rounded-xl border text-[11px] transition-all ${
+                              isSelected
+                                ? "bg-white dark:bg-slate-900 border-slate-250 dark:border-slate-800 shadow-xs"
+                                : "bg-slate-100/50 dark:bg-slate-950/50 border-slate-200/60 dark:border-slate-850/60 opacity-60"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10 shadow-xs"
+                                style={{ backgroundColor: cal.backgroundColor || "#6366f1" }}
+                              />
+                              <div className="min-w-0">
+                                <span className="font-semibold text-slate-850 dark:text-slate-250 truncate block max-w-[170px]">{cal.summary}</span>
+                                <div className="flex items-center gap-1 mt-0.5">
+                                  {cal.primary && (
+                                    <span className="bg-indigo-55 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-extrabold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
+                                      Primary
+                                    </span>
+                                  )}
+                                  {isReadOnly ? (
+                                    <span className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
+                                      Read-Only
+                                    </span>
+                                  ) : (
+                                    <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-bold text-[8px] px-1 rounded uppercase tracking-wider scale-95 origin-left">
+                                      Editable
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => handleToggleCalendar(cal.id)}
+                              className="w-3.5 h-3.5 rounded text-indigo-600 border-slate-300 dark:border-slate-705 bg-white dark:bg-slate-950 focus:ring-0 cursor-pointer accent-indigo-600"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="p-2.5 bg-indigo-500/5 border border-indigo-500/10 rounded-xl space-y-1 text-[10px]">
                 <div className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-400 font-bold">

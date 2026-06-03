@@ -45,6 +45,21 @@ export interface CalendarEvent {
   isConflict?: boolean;
   conflictWith?: string[];
   googleEventId?: string; // reference back to Google Calendar if sync occurs
+  googleCalendarId?: string;
+  googleCalendarName?: string;
+  googleCalendarColor?: string;
+  googleCalendarAccessRole?: "owner" | "writer" | "reader" | "freeBusyReader";
+}
+
+export interface GoogleCalendar {
+  id: string;
+  summary: string;
+  description?: string;
+  backgroundColor?: string;
+  foregroundColor?: string;
+  primary?: boolean;
+  selected?: boolean;
+  accessRole: "owner" | "writer" | "reader" | "freeBusyReader";
 }
 
 export interface SmsSimulatorMessage {

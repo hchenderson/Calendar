@@ -392,6 +392,11 @@ export default function App() {
       return;
     }
 
+    if (targetEvent.googleCalendarAccessRole === "reader" || targetEvent.googleCalendarAccessRole === "freeBusyReader") {
+      alert("Permission Restricted: This event belongs to a Read-Only Google Calendar and cannot be deleted.");
+      return;
+    }
+
     if (sessionToken) {
       try {
         const res = await fetch(`/api/events/${id}`, {
@@ -407,7 +412,7 @@ export default function App() {
         // Delete from Google if linked
         if (googleToken && targetEvent.googleEventId) {
           try {
-            await deleteGoogleEvent(googleToken, targetEvent.googleEventId);
+            await deleteGoogleEvent(googleToken, targetEvent.googleEventId, targetEvent.googleCalendarId);
           } catch (gErr) {
             console.warn("Deleted locally but failed to remove from Google:", gErr);
           }
@@ -862,6 +867,8 @@ export default function App() {
                           onUpdateRuleColor={handleUpdateRuleColor}
                           onUpdatePreference={handleUpdatePreference}
                           isAuthenticated={!!sessionToken}
+                          googleToken={googleToken}
+                          onSyncEvents={() => syncEvents(sessionToken)}
                         />
 
                         {/* Extra Audit device list trigger */}

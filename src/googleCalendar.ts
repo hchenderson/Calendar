@@ -1,7 +1,18 @@
 import { CalendarEvent } from "./types";
 
-// Convert Google Calendar Event model to our CalendarEvent schema
-function mapGoogleEvent(gEvent: any): CalendarEvent {
+export interface GoogleCalendar {
+  id: string;
+  summary: string;
+  description?: string;
+  backgroundColor?: string;
+  foregroundColor?: string;
+  primary?: boolean;
+  selected?: boolean;
+  accessRole: "owner" | "writer" | "reader" | "freeBusyReader";
+}
+
+// Convert Google Calendar Event model to our CalendarEvent schema with support for specific calendar metadata
+function mapGoogleEvent(gEvent: any, calendar?: GoogleCalendar): CalendarEvent {
   const startStr = gEvent.start?.dateTime || gEvent.start?.date || "";
   const endStr = gEvent.end?.dateTime || gEvent.end?.date || "";
   
@@ -53,11 +64,49 @@ function mapGoogleEvent(gEvent: any): CalendarEvent {
     category: category,
     people: people,
     color: resolvedColor,
-    googleEventId: gEvent.id
+    googleEventId: gEvent.id,
+    googleCalendarId: calendar?.id,
+    googleCalendarName: calendar?.summary,
+    googleCalendarColor: calendar?.backgroundColor,
+    googleCalendarAccessRole: calendar?.accessRole
   };
 }
 
-// Fetch events from Primary Google Calendar
+// Fetch list of calendars linked to the Google Account
+export async function fetchGoogleCalendarList(accessToken: string): Promise<GoogleCalendar[]> {
+  try {
+    const url = "https://www.googleapis.com/calendar/v3/users/me/calendarList";
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      }
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Google API Calendar List Error: ${res.status} - ${errText}`);
+    }
+
+    const data = await res.json();
+    return (data.items || []).map((item: any) => ({
+      id: item.id,
+      summary: item.summary || "Unnamed Calendar",
+      description: item.description,
+      backgroundColor: item.backgroundColor,
+      foregroundColor: item.foregroundColor,
+      primary: item.primary || false,
+      selected: item.selected !== undefined ? item.selected : true,
+      accessRole: item.accessRole || "reader"
+    }));
+  } catch (error) {
+    console.error("fetchGoogleCalendarList failed:", error);
+    throw error;
+  }
+}
+
+// Fetch events from all active / selected Google Calendars
 export async function fetchGoogleEvents(accessToken: string): Promise<CalendarEvent[]> {
   try {
     const now = new Date();
@@ -70,24 +119,72 @@ export async function fetchGoogleEvents(accessToken: string): Promise<CalendarEv
     // - timeMax: 180 days after today to capture upcoming half-year schedules completely
     const timeMaxDate = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
     const timeMax = timeMaxDate.toISOString();
-    
-    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?orderBy=startTime&singleEvents=true&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&maxResults=100`;
 
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json"
+    // 1. Fetch available calendars
+    const calendars = await fetchGoogleCalendarList(accessToken);
+
+    // 2. Read selected calendar IDs from localStorage
+    let selectedIds: string[] = [];
+    try {
+      const raw = localStorage.getItem("google_selected_calendar_ids");
+      if (raw) {
+        selectedIds = JSON.parse(raw);
+      }
+    } catch (e) {
+      console.error("Failed to parse selected calendar IDs from localStorage:", e);
+    }
+
+    // Filter to determined active calendars (default to selected=true on Google List if none saved)
+    const activeCalendars = calendars.filter(cal => {
+      if (selectedIds.length > 0) {
+        return selectedIds.includes(cal.id);
+      }
+      return cal.selected === true;
+    });
+
+    if (activeCalendars.length === 0) {
+      return [];
+    }
+
+    // 3. Fetch events in parallel across all active calendars
+    const fetchPromises = activeCalendars.map(async (calendar) => {
+      try {
+        const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendar.id)}/events?orderBy=startTime&singleEvents=true&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&maxResults=100`;
+        const res = await fetch(url, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json"
+          }
+        });
+
+        if (!res.ok) {
+          console.warn(`Failed fetching events for calendar ${calendar.summary} (${calendar.id}): status ${res.status}`);
+          return [];
+        }
+
+        const data = await res.json();
+        return (data.items || []).map((ev: any) => mapGoogleEvent(ev, calendar));
+      } catch (err) {
+        console.error(`Error requesting events for calendar ${calendar.summary}:`, err);
+        return [];
       }
     });
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Google API Read Error: ${res.status} - ${errText}`);
+    const results = await Promise.all(fetchPromises);
+    const allEvents = results.flat();
+
+    // Avoid duplicating exact matches of google event IDs if overlapping occurs
+    const seenEventIds = new Set<string>();
+    const filteredEvents: CalendarEvent[] = [];
+    for (const ev of allEvents) {
+      if (ev.id && !seenEventIds.has(ev.id)) {
+        seenEventIds.add(ev.id);
+        filteredEvents.push(ev);
+      }
     }
 
-    const data = await res.json();
-    return (data.items || []).map(mapGoogleEvent);
+    return filteredEvents;
   } catch (error) {
     console.error("fetchGoogleEvents failed:", error);
     throw error;
@@ -140,8 +237,9 @@ export async function createGoogleEvent(accessToken: string, event: CalendarEven
 }
 
 // Delete Event from Google Calendar
-export async function deleteGoogleEvent(accessToken: string, googleEventId: string): Promise<boolean> {
-  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${googleEventId}`;
+export async function deleteGoogleEvent(accessToken: string, googleEventId: string, googleCalendarId?: string): Promise<boolean> {
+  const calId = googleCalendarId || "primary";
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events/${googleEventId}`;
   const res = await fetch(url, {
     method: "DELETE",
     headers: {

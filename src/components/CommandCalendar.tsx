@@ -181,6 +181,10 @@ export default function CommandCalendar({
   };
 
   const handleDeleteWithConfirm = (eventId: string, title: string) => {
+    const found = events.find(e => e.id === eventId);
+    if (found && (found.googleCalendarAccessRole === "reader" || found.googleCalendarAccessRole === "freeBusyReader")) {
+      return; // Safety guard: read-only calendar events cannot be deleted
+    }
     setConfirmDeleteId(eventId);
     setConfirmDeleteTitle(title);
   };
@@ -459,6 +463,15 @@ export default function CommandCalendar({
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-${colorTheme}-100 dark:bg-${colorTheme}-950/25 text-${colorTheme}-700 dark:text-${colorTheme}-400`}>
                             {e.category || "General"}
                           </span>
+                          {e.googleCalendarName && (
+                            <span
+                              className="px-2 py-0.5 rounded-lg text-[9px] font-bold flex items-center gap-1 text-slate-755 dark:text-slate-300 border border-slate-200/50 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40"
+                              style={{ borderLeft: `3px solid ${e.googleCalendarColor || '#6366f1'}` }}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse" style={{ backgroundColor: e.googleCalendarColor || '#6366f1' }} />
+                              <span>Google: {e.googleCalendarName}</span>
+                            </span>
+                          )}
                           {isSmsType && (
                             <span className="bg-indigo-50 border border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-900 px-2 py-0.5 rounded-lg text-[9px] font-semibold flex items-center gap-0.5">
                               <span>By SMS</span>
@@ -535,13 +548,19 @@ export default function CommandCalendar({
                         )}
                       </div>
 
-                      <button
-                        onClick={() => handleDeleteWithConfirm(e.id, e.title)}
-                        className="text-slate-400 hover:text-rose-500 p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-950 transition-colors cursor-pointer"
-                        title="Delete Calendar Event"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {(!e.googleEventId || (e.googleCalendarAccessRole !== "reader" && e.googleCalendarAccessRole !== "freeBusyReader")) ? (
+                        <button
+                          onClick={() => handleDeleteWithConfirm(e.id, e.title)}
+                          className="text-slate-400 hover:text-rose-500 p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-950 transition-colors cursor-pointer"
+                          title="Delete Calendar Event"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold px-2 py-1 select-none whitespace-nowrap bg-slate-55 dark:bg-slate-950 rounded-lg border border-slate-100 dark:border-slate-850 uppercase tracking-wider scale-90">
+                          View Only
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -597,18 +616,28 @@ export default function CommandCalendar({
                           <div className={`absolute top-1 bottom-1 left-0.5 w-1 rounded-full bg-${col}-500`} />
                           <div className="flex justify-between items-start gap-1">
                             <span className="font-extrabold block truncate line-clamp-2">{e.title}</span>
-                            <button
-                              onClick={() => handleDeleteWithConfirm(e.id, e.title)}
-                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500 transition-opacity p-0.5 whitespace-nowrap cursor-pointer"
-                              title="Delete Item"
-                            >
-                              <Trash2 size={9} />
-                            </button>
+                            {(!e.googleEventId || (e.googleCalendarAccessRole !== "reader" && e.googleCalendarAccessRole !== "freeBusyReader")) && (
+                              <button
+                                onClick={() => handleDeleteWithConfirm(e.id, e.title)}
+                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500 transition-opacity p-0.5 whitespace-nowrap cursor-pointer"
+                                title="Delete Item"
+                              >
+                                <Trash2 size={9} />
+                              </button>
+                            )}
                           </div>
                           
-                          <span className="text-[9px] text-slate-400 block mt-1 font-mono">
-                            {e.start.split("T")[1]?.substring(0,5)}
-                          </span>
+                          <div className="flex flex-wrap items-center justify-between gap-1 mt-1">
+                            <span className="text-[9px] text-slate-400 font-mono">
+                              {e.start.split("T")[1]?.substring(0,5)}
+                            </span>
+                            {e.googleCalendarName && (
+                              <span className="text-[7.5px] font-extrabold text-slate-400 dark:text-slate-400 flex items-center gap-0.5 uppercase tracking-wider truncate max-w-[80px]">
+                                <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: e.googleCalendarColor || '#6366f1' }} />
+                                <span className="truncate">{e.googleCalendarName}</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
