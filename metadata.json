@@ -1,0 +1,6 @@
+{
+  "name": "Family Command Calendar",
+  "description": "A wall-mounted smart calendar dashboard with Google Calendar integration, SMS natural-language event parsing, conflict warnings, and family member trackers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

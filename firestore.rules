@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net - Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- REUSABLE SECURITY PRIMITIVES ---
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\+]+$');
+    }
+
+    // Helper to extract incoming state safely
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // Helper to extract existing state safely
+    function existing() {
+      return resource.data;
+    }
+
+    // --- ENTITY MATCH RULES & VALIDATION ---
+
+    // 1. User Preferences Collection
+    // Path: /users/{userId}
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) 
+                    && isValidId(userId)
+                    && isValidUserPreference(incoming())
+                    && incoming().userId == userId;
+                    
+      allow update: if isOwner(userId)
+                    && isValidUserPreference(incoming())
+                    && incoming().userId == existing().userId;
+                    
+      allow delete: if isOwner(userId);
+
+      function isValidUserPreference(data) {
+        return data.keys().hasAll(['userId', 'theme', 'fontSize', 'density', 'wallMode', 'updatedAt'])
+          && data.keys().size() == 6
+          && data.userId is string
+          && data.theme is string
+          && (data.theme == 'light' || data.theme == 'dark')
+          && data.fontSize is string
+          && (data.fontSize == 'small' || data.fontSize == 'medium' || data.fontSize == 'large' || data.fontSize == 'xlarge')
+          && data.density is string
+          && (data.density == 'compact' || data.density == 'normal' || data.density == 'large')
+          && data.wallMode is bool
+          && (data.updatedAt == request.time || data.updatedAt is timestamp || data.updatedAt is string);
+      }
+
+      // 2. Family Members Subcollection
+      // Path: /users/{userId}/family_members/{memberId}
+      match /family_members/{memberId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId);
+        
+        allow create: if isOwner(userId)
+                      && isValidId(memberId)
+                      && isValidFamilyMember(incoming())
+                      && incoming().id == memberId;
+                      
+        allow update: if isOwner(userId)
+                      && isValidId(memberId)
+                      && isValidFamilyMember(incoming())
+                      && incoming().id == existing().id;
+                      
+        allow delete: if isOwner(userId);
+
+        function isValidFamilyMember(data) {
+          return data.keys().hasAll(['id', 'name', 'color', 'createdAt'])
+            && data.keys().size() == 4
+            && data.id is string
+            && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+            && data.color is string && data.color.size() > 0 && data.color.size() <= 50;
+        }
+      }
+
+      // 3. Color Rules Subcollection
+      // Path: /users/{userId}/color_rules/{ruleId}
+      match /color_rules/{ruleId} {
+        allow list, get: if isOwner(userId);
+        
+        allow create: if isOwner(userId)
+                      && isValidId(ruleId)
+                      && isValidColorRule(incoming())
+                      && incoming().id == ruleId;
+                      
+        allow update: if isOwner(userId)
+                      && isValidId(ruleId)
+                      && isValidColorRule(incoming())
+                      && incoming().id == existing().id;
+                      
+        allow delete: if isOwner(userId);
+
+        function isValidColorRule(data) {
+          return data.keys().hasAll(['id', 'type', 'target', 'color'])
+            && data.keys().size() == 4
+            && data.id is string
+            && data.type is string && (data.type == 'person' || data.type == 'category' || data.type == 'calendar')
+            && data.target is string && data.target.size() > 0 && data.target.size() <= 100
+            && data.color is string && data.color.size() > 0 && data.color.size() <= 50;
+        }
+      }
+    }
+
+    // 4. SMS Phone Mappings Lookup Collection (Top Level)
+    // Path: /sms_phone_mappings/{phoneNumber}
+    match /sms_phone_mappings/{phoneNumber} {
+      // Must be logged in to read your own mapping, or the system account checks it.
+      // We allow standard get request if the user is owner of the userId mapped.
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid);
+      
+      // Allow registration of phone mappings only if they assign it to their own auth UID
+      allow create: if isSignedIn()
+                    && isValidId(phoneNumber)
+                    && isValidSmsPhoneMapping(incoming())
+                    && incoming().userId == request.auth.uid;
+                    
+      allow update: if isSignedIn()
+                    && isValidId(phoneNumber)
+                    && isValidSmsPhoneMapping(incoming())
+                    && incoming().userId == request.auth.uid
+                    && existing().userId == request.auth.uid;
+                    
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+
+      function isValidSmsPhoneMapping(data) {
+        return data.keys().hasAll(['phoneNumber', 'userId', 'userName'])
+          && data.keys().size() == 3
+          && data.phoneNumber is string && data.phoneNumber.size() <= 30
+          && data.userId is string
+          && data.userName is string && data.userName.size() <= 100;
+      }
+    }
+  }
+}

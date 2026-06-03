@@ -1,0 +1,129 @@
+{
+  "entities": {
+    "UserPreference": {
+      "title": "User Preferences",
+      "description": "User configuration, including layout, font scale, density, and wall display options.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The unique identifier of the user who owns these preferences."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "The visual theme (light or dark mode)."
+        },
+        "fontSize": {
+          "type": "string",
+          "enum": ["small", "medium", "large", "xlarge"],
+          "description": "The font scaling size."
+        },
+        "density": {
+          "type": "string",
+          "enum": ["compact", "normal", "large"],
+          "description": "Display density state."
+        },
+        "wallMode": {
+          "type": "boolean",
+          "description": "Whether the interface is locked into minimalist wall-display mode."
+        },
+        "smsNumber": {
+          "type": "string",
+          "description": "The verified SMS phone number for this account to add events."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Standard timestamp of the last preference update."
+        }
+      },
+      "required": ["userId", "theme", "fontSize", "density", "wallMode", "updatedAt"]
+    },
+    "FamilyMember": {
+      "title": "Family Member Profile",
+      "description": "Profile of a family member with their designated custom calendars, custom colors, and settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier of the family member."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the family member."
+        },
+        "color": {
+          "type": "string",
+          "description": "CSS-compatible color code or identifier for this family member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "color", "createdAt"]
+    },
+    "ColorRule": {
+      "title": "Color Customization Rule",
+      "description": "Designated color assignments by person, category, or calendar.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["person", "category", "calendar"]
+        },
+        "target": {
+          "type": "string",
+          "description": "The name of the target entity (e.g., 'Mom' or 'School' or 'Primary')."
+        },
+        "color": {
+          "type": "string",
+          "description": "The Tailwind color hex or class name to associate."
+        }
+      },
+      "required": ["id", "type", "target", "color"]
+    },
+    "SmsPhoneMapping": {
+      "title": "SMS Phone Mapping Record",
+      "description": "Maps a raw incoming sender phone number to a Google/Firebase UID for server-side lookup.",
+      "type": "object",
+      "properties": {
+        "phoneNumber": {
+          "type": "string",
+          "description": "The verified standard E.164 phone number of the target family."
+        },
+        "userId": {
+          "type": "string",
+          "description": "The unique user ID mapping back to the dashboard owner."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Name of the main contact."
+        }
+      },
+      "required": ["phoneNumber", "userId"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserPreference",
+      "description": "The primary user preferences object."
+    },
+    "users/{userId}/family_members/{memberId}": {
+      "schema": "FamilyMember",
+      "description": "Profiles for individual family members."
+    },
+    "users/{userId}/color_rules/{ruleId}": {
+      "schema": "ColorRule",
+      "description": "Rules determining customized color codes for people or categories."
+    },
+    "sms_phone_mappings/{phoneNumber}": {
+      "schema": "SmsPhoneMapping",
+      "description": "Global endpoint for finding user IDs by incoming cell phone numbers."
+    }
+  }
+}
