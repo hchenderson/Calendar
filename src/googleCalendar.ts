@@ -61,9 +61,15 @@ function mapGoogleEvent(gEvent: any): CalendarEvent {
 export async function fetchGoogleEvents(accessToken: string): Promise<CalendarEvent[]> {
   try {
     const now = new Date();
-    // Fetch a 2-month window centered around May 2026 for premium testing
-    const timeMin = new Date("2026-05-01T00:00:00Z").toISOString();
-    const timeMax = new Date("2026-06-30T23:59:59Z").toISOString();
+    
+    // Calculate rolling range based on the current real date:
+    // - timeMin: 30 days before today to ensure recent past events are captured for reference
+    const timeMinDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const timeMin = timeMinDate.toISOString();
+    
+    // - timeMax: 180 days after today to capture upcoming half-year schedules completely
+    const timeMaxDate = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
+    const timeMax = timeMaxDate.toISOString();
     
     const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?orderBy=startTime&singleEvents=true&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&maxResults=100`;
 

@@ -101,6 +101,11 @@ app.get("/api/config/twilio", (req, res) => {
   });
 });
 
+// 1.3 Demo mode status
+app.get("/api/config/demo", (req, res) => {
+  res.json({ demoEnabled: process.env.ENABLE_DEMO_DATA === "true" });
+});
+
 app.get("/health", (req, res) => {
   res.status(200).json({
     ok: true,

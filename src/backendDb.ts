@@ -241,45 +241,50 @@ function loadDatabase(): DatabaseState {
 
 // Separate helper to build the initial clean database structure
 function createInitialDbState(): DatabaseState {
-  const defaultState: DatabaseState = { ...initialDbState };
-  const defaultHouseholdId = "hd-henderson-ranch";
+  // Return deep copy/clone of initialDbState to avoid shared references
+  const defaultState: DatabaseState = JSON.parse(JSON.stringify(initialDbState));
 
-  // Create default household
-  defaultState.households.push({
-    id: defaultHouseholdId,
-    name: "Henderson Ranch",
-    ownerId: "user-default",
-    theme: "light",
-    fontSize: "medium",
-    density: "normal",
-    wallMode: false,
-    smsNumber: "+1 (555) 019-9999",
-    timezone: "US/Pacific",
-    accessibility: "normal"
-  });
+  // Seed demo/default user and household only if explicitly configured via ENABLE_DEMO_DATA
+  if (process.env.ENABLE_DEMO_DATA === "true") {
+    const defaultHouseholdId = "hd-henderson-ranch";
 
-  // Seed ONLY the Owner (Sarah), NO other demo members!
-  defaultState.household_members.push({
-    id: "member-1",
-    householdId: defaultHouseholdId,
-    name: "Sarah",
-    role: "Owner",
-    color: "rose-500",
-    pinCode: "1234",
-    userId: "user-default",
-    createdAt: new Date().toISOString()
-  });
+    // Create default household
+    defaultState.households.push({
+      id: defaultHouseholdId,
+      name: "Henderson Ranch",
+      ownerId: "user-default",
+      theme: "light",
+      fontSize: "medium",
+      density: "normal",
+      wallMode: false,
+      smsNumber: "+1 (555) 019-9999",
+      timezone: "US/Pacific",
+      accessibility: "normal"
+    });
 
-  // Seed default user
-  defaultState.users.push({
-    id: "user-default",
-    email: "hendersonranch3@gmail.com",
-    passwordHash: hashPassword("password123"), // Seed password
-    firstName: "Sarah",
-    lastName: "Henderson",
-    isEmailVerified: true,
-    createdAt: new Date().toISOString()
-  });
+    // Seed ONLY the Owner (Sarah), NO other demo members!
+    defaultState.household_members.push({
+      id: "member-1",
+      householdId: defaultHouseholdId,
+      name: "Sarah",
+      role: "Owner",
+      color: "rose-500",
+      pinCode: "1234",
+      userId: "user-default",
+      createdAt: new Date().toISOString()
+    });
+
+    // Seed default user
+    defaultState.users.push({
+      id: "user-default",
+      email: "hendersonranch3@gmail.com",
+      passwordHash: hashPassword("password123"), // Seed password
+      firstName: "Sarah",
+      lastName: "Henderson",
+      isEmailVerified: true,
+      createdAt: new Date().toISOString()
+    });
+  }
 
   // Seed NO calendar events (keep it empty for clean logged-in user experience)
   defaultState.events = [];

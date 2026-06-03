@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Lock, Mail, User, Shield, KeyRound, Eye, EyeOff, Sparkles, Check, ArrowRight, RefreshCw, AlertCircle } from "lucide-react";
 import { googleSignIn } from "../auth";
 
@@ -9,6 +9,20 @@ interface AuthContainerProps {
 export default function AuthContainer({ onAuthSuccess }: AuthContainerProps) {
   // Views: 'login' | 'signup' | 'forgot' | 'reset' | 'verify'
   const [view, setView] = useState<"login" | "signup" | "forgot" | "reset" | "verify">("login");
+  
+  // State for demo mode
+  const [demoEnabled, setDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/config/demo")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && typeof data.demoEnabled === "boolean") {
+          setDemoEnabled(data.demoEnabled);
+        }
+      })
+      .catch((err) => console.error("Failed to query demo configuration status:", err));
+  }, []);
   
   // Loading states
   const [loading, setLoading] = useState(false);
@@ -449,19 +463,23 @@ export default function AuthContainer({ onAuthSuccess }: AuthContainerProps) {
           </button>
 
           {/* Demo Login Quick Pass */}
-          <div className="relative py-2 flex items-center justify-center">
-            <span className="absolute inset-x-0 border-b border-dashed border-slate-200 dark:border-slate-800"></span>
-            <span className="relative px-3 bg-white dark:bg-slate-900 text-[10px] text-slate-400 uppercase tracking-widest font-bold">Quick Demo Entry</span>
-          </div>
+          {demoEnabled && (
+            <>
+              <div className="relative py-2 flex items-center justify-center">
+                <span className="absolute inset-x-0 border-b border-dashed border-slate-200 dark:border-slate-800"></span>
+                <span className="relative px-3 bg-white dark:bg-slate-900 text-[10px] text-slate-400 uppercase tracking-widest font-bold">Quick Demo Entry</span>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleQuickSeedConnect}
-            className="w-full bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 border border-emerald-100 dark:border-emerald-900/60 font-bold text-xs py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Sparkles size={13} className="animate-pulse text-emerald-650" />
-            <span>Connect as Sarah (Owner ID seed)</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleQuickSeedConnect}
+                className="w-full bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 border border-emerald-100 dark:border-emerald-900/60 font-bold text-xs py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles size={13} className="animate-pulse text-emerald-650" />
+                <span>Connect as Sarah (Owner ID seed)</span>
+              </button>
+            </>
+          )}
           
           <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 pt-2">
             <span>New family coordinator?</span>

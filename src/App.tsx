@@ -49,6 +49,7 @@ export default function App() {
   const [googleUser, setGoogleUser] = useState<any>(null);
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
+  const [googleEventsEmpty, setGoogleEventsEmpty] = useState(false);
 
   // General fallback configurations
   const [colorRules, setColorRules] = useState<ColorRule[]>(initialColorRules);
@@ -214,13 +215,17 @@ export default function App() {
       if (gToken) {
         try {
           const gEvts = await fetchGoogleEvents(gToken);
-          if (gEvts && gEvts.length > 0) {
+          if (gEvts) {
+            setGoogleEventsEmpty(gEvts.length === 0);
             setEvents([...hhEvts, ...gEvts]);
             return;
           }
         } catch (gErr) {
           console.error("Failed fetching Google events inside merge:", gErr);
+          setGoogleEventsEmpty(false);
         }
+      } else {
+        setGoogleEventsEmpty(false);
       }
 
       setEvents(hhEvts);
@@ -764,6 +769,18 @@ export default function App() {
             /* 4. MAIN FAMILY COMMAND COCKPIT GRAPHIC INTERFACE */
             <main className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-4">
               
+              {googleEventsEmpty && (
+                <div id="google-empty-banner" className="bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40 p-3.5 rounded-2xl flex items-start gap-3 text-xs leading-normal text-blue-750 dark:text-blue-300">
+                  <Info size={16} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <span className="font-semibold block text-blue-900 dark:text-blue-200">Google Calendar Connected</span>
+                    <p className="mt-0.5 text-[11px] text-blue-750 dark:text-blue-350">
+                      Google Calendar is connected, but no Google events were found between <strong className="font-bold">{new Date(new Date().getTime() - 30 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</strong> and <strong className="font-bold">{new Date(new Date().getTime() + 180 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Onboarding trigger helper if they skipped or want to reload */}
               {familyMembers.length <= 1 && (
                 <div className="bg-indigo-50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/60 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">

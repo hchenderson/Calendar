@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Users, LayoutGrid, Calendar, Settings, ChevronRight, Check, Plus, Trash2, Shield, Bell, Sparkles } from "lucide-react";
+import { Users, LayoutGrid, Calendar, Settings, ChevronRight, Check, Plus, Trash2, Shield, Bell, Sparkles, RefreshCw } from "lucide-react";
 
 interface MemberInput {
   name: string;
